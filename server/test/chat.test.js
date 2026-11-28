@@ -91,10 +91,33 @@ describe("who may talk to whom", () => {
     expect(res.body.error).toMatch(/only message an instructor who teaches you/i);
   });
 
+  /**
+   * instructor↔parent is in the pair table, and on its own that let any
+   * instructor at the school message any parent. The relationship between
+   * them is a child in common, so that is the condition — the same one
+   * instructor↔student has always had, reached through the parent's
+   * children.
+   */
+  it("refuses an instructor who teaches none of that parent's children", async () => {
+    const { parent } = await makeFamily();
+    const stranger = await makeUser({ role: "instructor" });
+
+    const res = await send(stranger, {
+      receiver_id: String(parent._id),
+      message: "hello",
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/parent of a pupil you teach/i);
+  });
+
   it("allows parent↔instructor, parent↔admin and admin↔anyone", async () => {
-    const { parent, childUser } = await makeFamily();
+    const { parent, childUser, student } = await makeFamily();
     const instructor = await makeUser({ role: "instructor" });
     const admin = await makeUser({ role: "admin" });
+    // The instructor teaches their child, which is what makes the pair
+    // allowed — see the test below for the case where they do not.
+    await shareCourse(instructor, student);
 
     const allowed = [
       [parent, instructor],
@@ -180,8 +203,15 @@ describe("who may talk to whom", () => {
     expect(res.status).toBe(200);
     const names = res.body.map((c) => c.name);
     expect(names).toContain("Their Teacher");
-    expect(names).toContain("An Admin");
     expect(names).not.toContain("Someone Else");
+    /**
+     * Not "An Admin": a pupil writing to the school should see the school,
+     * not its staff rota, so every administrator is behind one
+     * "Kids In Tech Support" entry that resolves to whoever holds the
+     * thread.
+     */
+    expect(names).toContain("Kids In Tech Support");
+    expect(names).not.toContain("An Admin");
   });
 });
 
@@ -361,9 +391,12 @@ describe("reading a thread", () => {
 
 describe("the admin chat monitor", () => {
   it("lists every conversation, reported ones first", async () => {
-    const parent = await makeUser({ role: "parent" });
+    // A family rather than a lone parent: the instructor below may only be
+    // written to because they teach this parent's child.
+    const { parent, student } = await makeFamily();
     const admin = await makeUser({ role: "admin" });
     const instructor = await makeUser({ role: "instructor" });
+    await shareCourse(instructor, student);
 
     const quiet = await send(parent, {
       receiver_id: String(admin._id),

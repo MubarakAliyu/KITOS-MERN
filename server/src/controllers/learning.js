@@ -211,6 +211,12 @@ export const deleteQuiz = handle(async (req, res) => {
   );
 });
 
+export const getQuiz = handle(async (req, res) => {
+  res.status(200).json(
+    await assessmentService.getQuiz({ user: req.user, quizId: req.params.id })
+  );
+});
+
 export const getQuizQuestions = handle(async (req, res) => {
   res.status(200).json(
     await assessmentService.getQuizQuestions({

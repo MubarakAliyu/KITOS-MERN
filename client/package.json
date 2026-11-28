@@ -7,12 +7,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=desktop --project=pixel-7",
     "mocks:init": "msw init public/",
     "brand": "node scripts/prepare-brand.mjs",
     "lighthouse": "node scripts/lighthouse.mjs",
     "screenshots": "node scripts/capture-screenshots.mjs",
-    "axe:sweep": "node scripts/axe-sweep.mjs"
+    "axe:sweep": "node scripts/axe-sweep.mjs",
+    "test:e2e:minimal": "playwright test --project=minimal-desktop --project=minimal-pixel-7"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

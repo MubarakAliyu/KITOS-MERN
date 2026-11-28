@@ -6,7 +6,9 @@ import {
   getMessages,
   markMessagesRead,
   sendMessage as apiSendMessage,
+  startConversation as apiStartConversation,
 } from "@/_lib/api/chat";
+import { toast } from "sonner";
 import { getSocket, disconnectSocket } from "@/_lib/socket";
 import { useLiveNotify } from "@/_lib/notifications/liveNotify";
 
@@ -48,7 +50,23 @@ export function useChat(userId) {
     setLoading(true);
     getConversations(userId)
       .then((data) => {
-        setConversations(Array.isArray(data) ? data : []);
+        const rows = Array.isArray(data) ? data : [];
+        /**
+         * Merge, do not replace.
+         *
+         * This request is in flight while the page is still settling, and
+         * a conversation can be opened in that window — "Message Student"
+         * arrives with `?user=` and creates one immediately. Assigning the
+         * response wholesale dropped that thread back out of the list, and
+         * the composer then had an active conversation the list had never
+         * heard of: the message went nowhere, with the box clearing as
+         * though it had been sent.
+         */
+        setConversations((prev) => {
+          const known = new Set(rows.map((row) => row.id));
+          const extras = prev.filter((row) => !known.has(row.id));
+          return extras.length > 0 ? [...extras, ...rows] : rows;
+        });
       })
       .catch((err) => {
         console.warn("Conversations fetch failed:", err.message);
@@ -212,8 +230,32 @@ export function useChat(userId) {
       // too — the Enter key does not go through the button.
       if (sendingRef.current) return;
       const list = Array.isArray(conversations) ? conversations : [];
-      const activeConv = list.find((c) => c.id === activeConvId);
-      if (!activeConv) return;
+      let activeConv = list.find((c) => c.id === activeConvId);
+
+      /**
+       * A thread this hook has not loaded is not a thread that cannot be
+       * written to.
+       *
+       * This used to `return` on the spot, with no message and no error, so
+       * a composer opened on a conversation the list did not know about —
+       * one created elsewhere and deep-linked to, say — swallowed every
+       * keystroke in silence. Fetch the list again before giving up, and if
+       * it is still absent, say so rather than doing nothing.
+       */
+      if (!activeConv) {
+        try {
+          const rows = await getConversations(userId);
+          const fresh = Array.isArray(rows) ? rows : [];
+          setConversations(fresh);
+          activeConv = fresh.find((c) => c.id === activeConvId);
+        } catch {
+          activeConv = undefined;
+        }
+      }
+      if (!activeConv) {
+        toast.error("Couldn't find that conversation. Try reopening it.");
+        return;
+      }
 
       const tempId = `temp_${Date.now()}`;
       const optimistic = {
@@ -309,9 +351,35 @@ export function useChat(userId) {
       })
     : list;
 
+  /**
+   * Opens a conversation with someone, creating it if it is not there yet.
+   *
+   * This is what "Message Student", "New message" and the Support button
+   * all do. The API is find-or-create and keyed on the pair, so pressing a
+   * button twice opens the same thread rather than a second one — and the
+   * row is merged into the list rather than appended blindly, for the same
+   * reason.
+   */
+  const openConversationWith = useCallback(
+    async ({ userId: otherId, support = false } = {}) => {
+      const conversation = await apiStartConversation({
+        userId: otherId,
+        support,
+      });
+      setConversations((prev) => {
+        const without = prev.filter((c) => c.id !== conversation.id);
+        return [conversation, ...without];
+      });
+      setActiveConvId(conversation.id);
+      return conversation;
+    },
+    []
+  );
+
   return {
     conversations: filteredConversations,
     allConversations: list,
+    openConversationWith,
     activeConvId,
     setActiveConvId,
     activeConversation: list.find((c) => c.id === activeConvId),

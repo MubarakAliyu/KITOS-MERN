@@ -20,6 +20,21 @@ const actorOf = (req) =>
 
 // ── Conversations and messages ──────────────────────────────────────────────
 
+/**
+ * Find-or-create. 200 rather than 201 for both halves, because the caller
+ * neither knows nor needs to know which it got — the point of the endpoint
+ * is that asking twice is safe.
+ */
+export const postConversation = handle(async (req, res) => {
+  res.status(200).json(
+    await chatService.startConversation({
+      user: req.user,
+      userId: req.body.user_id,
+      support: Boolean(req.body.support),
+    })
+  );
+});
+
 export const getConversations = handle(async (req, res) => {
   res.status(200).json(await chatService.listConversations({ user: req.user }));
 });

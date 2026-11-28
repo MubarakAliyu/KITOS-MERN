@@ -9,6 +9,40 @@
 
 ## Log
 
+### Production fix — quiz editing, and chat on an empty database (28 Nov 2026)
+
+Both failures were found with `SEED_MODE=minimal`, which is what a new centre runs and what the
+end-to-end suite had never used.
+
+| What was broken | Why |
+|---|---|
+| Edit on a quiz showed "Failed to load quiz details" | The modal asked for `GET /quizzes/:id`; no such route existed, so it 404'd over an empty form. A quiz could be created and never corrected |
+| Chat had no threads and no way to make one | Every conversation in the product existed because the seed had made it. "Message Student" landed on "No student conversations"; the family support screens said "Support is currently unavailable" |
+| Any instructor could message any parent | instructor↔parent was in the pair table with no further condition, unlike instructor↔student which requires a shared course |
+| Publishing a course failed silently | The button flips optimistically and rolls back; the toast said "Couldn't update course" and threw away the server's reason — most often that the course has no lessons |
+| A message sent to a thread the list had not loaded vanished | `sendMessage` returned early with no error, so the composer cleared and nothing was sent |
+| The conversation list overwrote itself mid-load | The initial fetch replaced the list wholesale, dropping a thread opened while it was in flight |
+
+`POST /conversations` is find-or-create and idempotent (ADR-041); support is a channel rather than
+a person, so a family writes to "Kids In Tech Support" and whichever administrator holds the thread
+answers under their own name. Every role's chat screen gains a "New message" button listing exactly
+who that role may write to.
+
+The quiz editor also gained what the brief asked for: per-question **points** (the mark is weighted
+by them — nine right and one wrong is 90%, not 50%) and a **time limit**, both stored and returned
+with the quiz.
+
+Three smaller things fixed on the way, all found by testing rather than reported: the quiz
+View/Edit/Delete controls and the checkout's child and course cards had no accessible names — a
+screen reader announced "button" four times in a row — and the admin's publish failure gave no
+reason.
+
+**Tests.** `server/test/conversations.test.js` builds the shape a minimal seed leaves and never a
+conversation — 25 cases covering find-or-create, idempotence, support, and the pair rules at the
+new door. `client/e2e/from-scratch.spec.js` is a new centre's first day at both viewports: create a
+course, add a lesson and a quiz, edit the quiz, pay, message the pupil, reply, contact support,
+answer it (ADR-042). Server: 700 tests.
+
 ### Production fix — the course editor's edit paths (27 Nov 2026)
 
 The create forms were audited after nine of sixteen admin writes turned out to be failing in

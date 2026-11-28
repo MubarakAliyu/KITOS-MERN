@@ -2,9 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { ChevronLeft, MessageSquare, Loader2 } from "lucide-react";
+import { ChevronLeft, MessageSquare, Loader2, PenSquare } from "lucide-react";
+import { toast } from "sonner";
 import { useChat } from "@/_hooks/useChat";
 import { ChatWindow } from "@/_components/chat/ChatWindow";
+import NewMessageModal from "@/_components/chat/NewMessageModal";
+import { apiErrorMessage } from "@/_lib/api/errors";
 import { useSession } from "next-auth/react";
 
 export default function ParentChatPage() {
@@ -23,6 +26,7 @@ export default function ParentChatPage() {
     typingUsers,
     sendMessage,
     emitTyping,
+    openConversationWith,
   } = useChat(userId);
 
   /**
@@ -43,8 +47,23 @@ export default function ParentChatPage() {
    */
   const ownConversations = allConversations.filter((c) => !c.observing);
   const observedConversations = allConversations.filter((c) => c.observing);
-  const supportConv = ownConversations[0] ?? null;
+  /**
+   * The support thread is the one with an administrator, which the API marks
+   * `is_support`. Taking `ownConversations[0]` instead was wrong twice over:
+   * a parent may also have threads with their children's instructors, and on
+   * a database nobody seeded there is no thread at all — which is what
+   * "Support is currently unavailable" was really saying.
+   */
+  const supportConv =
+    ownConversations.find((c) => c.is_support) ??
+    ownConversations.find((c) => c.participant_role === "admin") ??
+    null;
+  const otherConversations = ownConversations.filter(
+    (c) => c.id !== supportConv?.id
+  );
   const [showChat, setShowChat] = useState(false);
+  const [startingSupport, setStartingSupport] = useState(false);
+  const [pickingContact, setPickingContact] = useState(false);
 
   useEffect(() => {
     if (!supportConv || activeConvId) return;
@@ -61,11 +80,34 @@ export default function ParentChatPage() {
     );
   }
 
-  function handleStartChat() {
+  /**
+   * Opens the support thread, creating it if this is the first time.
+   *
+   * `POST /conversations {support:true}` is find-or-create and lands on
+   * whichever administrator holds the thread, so a parent never has to know
+   * who is on duty and a second press cannot open a second thread.
+   */
+  async function handleStartChat() {
     if (supportConv) {
       setActiveConvId(supportConv.id);
       setShowChat(true);
+      return;
     }
+
+    setStartingSupport(true);
+    try {
+      await openConversationWith({ support: true });
+      setShowChat(true);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "Couldn't reach support"));
+    } finally {
+      setStartingSupport(false);
+    }
+  }
+
+  async function handleStartConversation(target) {
+    await openConversationWith(target);
+    setShowChat(true);
   }
 
   function handleBack() {
@@ -106,10 +148,48 @@ export default function ParentChatPage() {
                   onClick={handleStartChat}
                 />
               ) : (
-                <div className="rounded-2xl border border-dashed border-[var(--border-color)] p-6 text-center text-sm text-[var(--text-secondary)]">
-                  Support is currently unavailable.
-                </div>
+                <button
+                  type="button"
+                  onClick={handleStartChat}
+                  disabled={startingSupport}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--border-color)] p-6 text-center text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[#10B981] hover:bg-[#10B981]/5 disabled:opacity-60"
+                >
+                  {startingSupport ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[#10B981]" />
+                  ) : (
+                    <MessageSquare className="h-4 w-4 text-[#10B981]" />
+                  )}
+                  Message Kids In Tech Support
+                </button>
               )}
+
+              {otherConversations.length > 0 && (
+                <section className="flex flex-col gap-2">
+                  <h2 className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono-ui">
+                    Your conversations
+                  </h2>
+                  {otherConversations.map((conversation) => (
+                    <SupportCard
+                      key={conversation.id}
+                      conversation={conversation}
+                      active={conversation.id === activeConvId}
+                      onClick={() => {
+                        setActiveConvId(conversation.id);
+                        setShowChat(true);
+                      }}
+                    />
+                  ))}
+                </section>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setPickingContact(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-3 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#059669]"
+              >
+                <PenSquare className="h-3.5 w-3.5" strokeWidth={2.5} />
+                New message
+              </button>
 
               {/*
                 The child's conversations, which the parent may read and not
@@ -216,6 +296,12 @@ export default function ParentChatPage() {
           />
         )}
       </section>
+
+      <NewMessageModal
+        isOpen={pickingContact}
+        onClose={() => setPickingContact(false)}
+        onPick={handleStartConversation}
+      />
     </motion.div>
   );
 }

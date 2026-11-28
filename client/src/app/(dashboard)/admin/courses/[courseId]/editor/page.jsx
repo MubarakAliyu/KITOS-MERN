@@ -820,6 +820,7 @@ function ModuleRow({
                         <button
                           type="button"
                           onClick={() => onViewQuiz?.({ id: module.quiz_id, title: module.title + " Quiz" })}
+                          aria-label="View quiz"
                           className="text-xs font-semibold text-[#10B981] hover:underline font-mono-ui"
                         >
                           View
@@ -828,6 +829,7 @@ function ModuleRow({
                         <button
                           type="button"
                           onClick={() => onEditQuiz?.({ id: module.quiz_id, title: module.title + " Quiz" })}
+                          aria-label="Edit quiz"
                           className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[#10B981] hover:underline font-mono-ui"
                         >
                           Edit
@@ -836,6 +838,7 @@ function ModuleRow({
                         <button
                           type="button"
                           onClick={() => onDeleteQuiz?.(module.quiz_id)}
+                          aria-label="Delete quiz"
                           className="text-xs font-semibold text-red-500 hover:text-red-600 hover:underline font-mono-ui"
                         >
                           Delete

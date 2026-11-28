@@ -63,4 +63,4 @@ signature check is disabled, its secrets are hard-coded).
 ## Commands
 
 `server/`: `npm run dev` (:4000) · `npm run db:local` (in-memory replica set) · `npm run seed` · `npm test` · `npm run lint`
-`client/`: `npm run dev` (:3004, as set in `client/package.json`) · `npm run build` · `npm run lint` · `npm run test:e2e`
+`client/`: `npm run dev` (:3004, as set in `client/package.json`) · `npm run build` · `npm run lint` · `npm run test:e2e` · `npm run test:e2e:minimal` (empty database; run last)

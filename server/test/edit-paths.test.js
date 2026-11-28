@@ -554,6 +554,130 @@ describe("the assessment edit modals", () => {
     expect(stored.questions[0].question_text).toBe("What is the stage?");
   });
 
+  /**
+   * The Edit Quiz modal asks for the quiz, not for its questions.
+   *
+   * It called `GET /quizzes/:id` when the API had no such route, so it
+   * answered 404 "No route matches" and the modal showed "Failed to load
+   * quiz details" over an empty form — the quiz could be created and never
+   * corrected.
+   */
+  it("loads one quiz with its questions, for the editor", async () => {
+    const admin = await makeUser({ role: "admin" });
+    const instructor = await makeUser({ role: "instructor" });
+    const { quiz } = await makeQuiz(instructor);
+
+    const res = await request(server)
+      .get(`/quizzes/${quiz.id}`)
+      .set(auth(admin));
+
+    expectOk(res);
+    expect(res.body.title).toBe("Module 1 Quiz");
+    expect(res.body.questions).toHaveLength(1);
+    expect(res.body.questions[0].correct_answer).toBe("A character");
+  });
+
+  it("keeps the answers away from a pupil", async () => {
+    const instructor = await makeUser({ role: "instructor" });
+    const { quiz } = await makeQuiz(instructor);
+    const { childUser } = await makeFamily();
+
+    const res = await request(server)
+      .get(`/quizzes/${quiz.id}`)
+      .set(auth(childUser));
+
+    expect(res.status).toBe(403);
+  });
+
+  it("stores points and a time limit, and hands them back", async () => {
+    const admin = await makeUser({ role: "admin" });
+    const instructor = await makeUser({ role: "instructor" });
+    const { quiz } = await makeQuiz(instructor);
+
+    const saved = await put(admin, `/quizzes/${quiz.id}`, {
+      title: "Module 1 Quiz",
+      time_limit_minutes: 15,
+      questions: [
+        {
+          id: String(quiz.questions[0]._id),
+          question_text: "What is a sprite?",
+          question_type: "mcq",
+          options: ["A character", "A drink", "A block", "A stage"],
+          correct_answer: "A character",
+          points: 5,
+        },
+      ],
+    });
+
+    expectOk(saved);
+    expect(saved.body.time_limit_minutes).toBe(15);
+    expect(saved.body.total_points).toBe(5);
+    expect(saved.body.questions[0].points).toBe(5);
+
+    // Clearing the field means "no limit", and is honoured.
+    const cleared = await put(admin, `/quizzes/${quiz.id}`, {
+      time_limit_minutes: null,
+    });
+    expect(cleared.body.time_limit_minutes).toBeNull();
+  });
+
+  /**
+   * Weighting matters or the field is decoration. A quiz written before
+   * points existed has every question at the default 1, and grades exactly
+   * as it did.
+   */
+  it("weights the mark by points", async () => {
+    const admin = await makeUser({ role: "admin" });
+    const instructor = await makeUser({ role: "instructor" });
+    const { course, module } = await makeContent(instructor);
+    const { childUser, student } = await makeFamily();
+    await Enrollment.create({
+      student_id: student._id,
+      course_id: course._id,
+      status: "active",
+    });
+
+    const created = await post(admin, "/quizzes", {
+      module_id: String(module._id),
+      title: "Weighted",
+      questions: [
+        {
+          question_text: "Worth nine",
+          question_type: "mcq",
+          options: ["Right", "Wrong"],
+          correct_answer: "Right",
+          points: 9,
+        },
+        {
+          question_text: "Worth one",
+          question_type: "mcq",
+          options: ["Right", "Wrong"],
+          correct_answer: "Right",
+          points: 1,
+        },
+      ],
+    });
+    expectOk(created, 201);
+
+    const quizId = created.body.id;
+    const full = await request(server)
+      .get(`/quizzes/${quizId}`)
+      .set(auth(admin));
+    const [heavy, light] = full.body.questions;
+
+    // The nine-point question right, the one-point question wrong: 90%,
+    // where counting answers would have said 50%.
+    const graded = await post(childUser, "/quiz/submit", {
+      quiz_id: quizId,
+      answers: { [heavy.id]: "Right", [light.id]: "Wrong" },
+    });
+
+    expectOk(graded);
+    expect(graded.body.percentage).toBe(90);
+    // Counting answers would have said 50%.
+    expect(graded.body.score).toBe(1);
+  });
+
   it("deletes a quiz", async () => {
     const admin = await makeUser({ role: "admin" });
     const instructor = await makeUser({ role: "instructor" });

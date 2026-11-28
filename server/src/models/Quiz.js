@@ -23,6 +23,15 @@ const questionSchema = new mongoose.Schema(
     },
     options: [{ type: String }],
     correct_answer: { type: String, required: true },
+    /**
+     * What this question is worth.
+     *
+     * Defaults to 1, which is what every question was worth implicitly
+     * before the field existed — so a quiz written then grades exactly as
+     * it did. An instructor who makes one question worth 5 is saying it
+     * matters more, and `submitQuiz` weights the percentage by it.
+     */
+    points: { type: Number, default: 1, min: 1, max: 100 },
   },
   { _id: true }
 );
@@ -47,6 +56,8 @@ const quizSchema = new mongoose.Schema({
   },
   title: { type: String, required: true, trim: true },
   order_index: { type: Number, default: 1 },
+  /** Minutes a pupil has, or null for no limit. */
+  time_limit_minutes: { type: Number, default: null, min: 1, max: 240 },
   questions: { type: [questionSchema], default: [] },
 });
 
@@ -65,6 +76,7 @@ quizSchema.methods.toStudentJSON = function toStudentJSON() {
     question_text: question.question_text,
     question_type: question.question_type,
     options: [...question.options],
+    points: question.points ?? 1,
   }));
 };
 

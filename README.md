@@ -194,12 +194,16 @@ From the repository root:
 In `client/`: `npm run brand` rebuilds `public/brand/` from the master logo files, and
 `npm run test:e2e` runs the Playwright suite against a running stack.
 
+`npm run test:e2e:minimal` runs the one spec that needs an **empty** database and re-seeds for
+itself, so run it last — it clears the fixtures the other specs read (ADR-042).
+
 ## Testing
 
 ```bash
-npm test                                   # 542 server tests
+npm test                                   # 700 server tests
 npm --prefix server run test:coverage      # coverage; services are at 85%
-npm --prefix client run test:e2e           # smoke, journeys and axe — desktop and Pixel 7
+npm --prefix client run test:e2e           # smoke, journeys, edits and axe — desktop and Pixel 7
+npm --prefix client run test:e2e:minimal   # a new centre's first day, from an empty database
 npm --prefix client run axe:sweep          # the accessibility census, grouped by cause
 npm --prefix client run lighthouse         # against a production build; see the script's note
 ```

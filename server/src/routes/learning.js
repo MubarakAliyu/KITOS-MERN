@@ -202,6 +202,20 @@ learningRouter.delete(
   c.deleteQuiz
 );
 
+/**
+ * One quiz with its questions, for the editor.
+ *
+ * Staff only: it carries the correct answers. A pupil reads
+ * `/quizzes/:id/questions` below, which strips them.
+ */
+learningRouter.get(
+  "/quizzes/:id",
+  authenticate,
+  requirePermission("course.edit"),
+  validate({ params: idParamSchema }),
+  c.getQuiz
+);
+
 /** Students get the questions without the answers; staff get everything. */
 learningRouter.get(
   "/quizzes/:id/questions",

@@ -477,10 +477,16 @@ export const updateLessonBody = createLessonBody
 // ── Batch 2: assessment ─────────────────────────────────────────────────────
 
 const quizQuestion = z.object({
+  // The editor sends back the id of a question it loaded. It is not writable
+  // — questions are replaced wholesale — but refusing the request over it
+  // would fail every edit, so it is accepted and dropped.
+  id: ignored,
   question_text: z.string().trim().min(1, "A question needs text").max(500),
   question_type: z.enum(["mcq", "true_false"]).optional(),
   options: z.array(z.string().trim().max(200)).max(8).optional(),
   correct_answer: z.string().trim().min(1, "Mark the correct answer").max(200),
+  /** What the question is worth. One, unless the instructor says otherwise. */
+  points: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const createQuizBody = z
@@ -489,6 +495,18 @@ export const createQuizBody = z
     lesson_id: blank(objectIdSchema),
     title: courseTitle,
     order_index: z.coerce.number().int().min(1).optional(),
+    /**
+     * Minutes, or no limit at all.
+     *
+     * Not `blank()`: that folds null into undefined, and undefined means
+     * "leave it as it was". A limit that has been removed has to be
+     * distinguishable from one that was not mentioned, so `""` becomes
+     * `null` — an explicit "no limit" the update applies.
+     */
+    time_limit_minutes: z.preprocess(
+      (value) => (value === "" ? null : value),
+      z.coerce.number().int().min(1).max(240).nullish()
+    ),
     questions: z.array(quizQuestion).max(50).optional(),
   })
   .strict();
@@ -719,6 +737,23 @@ export const sendMessageBody = z
 export const markReadBody = z
   .object({ conversation_id: objectIdSchema })
   .strict();
+
+/**
+ * `POST /conversations`: one person, or the support team.
+ *
+ * Exactly one of the two, because "both" and "neither" are each a client
+ * bug and a silent default would hide it.
+ */
+export const startConversationBody = z
+  .object({
+    user_id: blank(objectIdSchema),
+    support: z.coerce.boolean().optional(),
+  })
+  .strict()
+  .refine((body) => Boolean(body.user_id) !== Boolean(body.support), {
+    message: "Name a person to message, or ask for support",
+    path: ["user_id"],
+  });
 
 export const reportConversationBody = z
   .object({
