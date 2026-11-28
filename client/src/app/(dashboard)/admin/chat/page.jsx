@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { format, isSameDay } from "date-fns";
-import { ChevronLeft, MessageSquare, Search, X } from "lucide-react";
+import { ChevronLeft, MessageSquare, PenSquare, Search, X } from "lucide-react";
 import { useChat } from "@/_hooks/useChat";
 import { ChatWindow } from "@/_components/chat/ChatWindow";
 import { getAllConversations, getMessages } from "@/_lib/api/chat";
+import NewMessageModal from "@/_components/chat/NewMessageModal";
 import { useSession } from "next-auth/react";
 
 const FILTERS = [
@@ -59,6 +60,7 @@ export default function AdminChatPage() {
     sendMessage,
     emitTyping,
     allConversations: parentAdminConvs,
+    openConversationWith,
   } = useChat(adminId);
 
   const [allConvs, setAllConvs] = useState([]);
@@ -66,6 +68,23 @@ export default function AdminChatPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [showChat, setShowChat] = useState(false);
+  const [pickingContact, setPickingContact] = useState(false);
+
+  /**
+   * An administrator may write to anyone, and had no way to begin.
+   *
+   * The list on the left is the monitor view, which only shows threads that
+   * already exist — so until somebody wrote to the admin first, there was
+   * nothing to answer and nothing to start.
+   */
+  async function handleStartConversation(target) {
+    const conversation = await openConversationWith(target);
+    setAllConvs((prev) => [
+      conversation,
+      ...prev.filter((c) => c.id !== conversation.id),
+    ]);
+    setShowChat(true);
+  }
 
   // Read-only thread cache for student-instructor conversations the admin
   // viewer doesn't participate in. Loaded on demand when one is opened.
@@ -179,14 +198,24 @@ export default function AdminChatPage() {
       transition={{ duration: 0.3 }}
       className="flex flex-col gap-4"
     >
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold text-[var(--text-primary)]">
-          Chat Monitor
-        </h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Every conversation across the platform — admin can reply in parent
-          channels, view-only elsewhere.
-        </p>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+            Chat Monitor
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Every conversation across the platform — admin can reply in parent
+            channels, view-only elsewhere.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPickingContact(true)}
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#059669]"
+        >
+          <PenSquare className="h-4 w-4" strokeWidth={2.5} />
+          New message
+        </button>
       </header>
 
       <div className="flex h-[calc(100dvh-13rem)] overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)]">
@@ -343,6 +372,12 @@ export default function AdminChatPage() {
           </p>
         </aside>
       </div>
+
+      <NewMessageModal
+        isOpen={pickingContact}
+        onClose={() => setPickingContact(false)}
+        onPick={handleStartConversation}
+      />
     </motion.div>
   );
 }

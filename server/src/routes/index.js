@@ -341,6 +341,21 @@ router.get(
   c.getConversations
 );
 
+/**
+ * Starting a conversation, idempotently.
+ *
+ * The pair key means a second call returns the first thread, so a
+ * double-clicked "Message" button cannot open two — and a database with no
+ * seeded threads is no longer a chat screen nobody can use.
+ */
+router.post(
+  "/conversations",
+  authenticate,
+  requirePermission("chat.use"),
+  validate({ body: s.startConversationBody }),
+  c.postConversation
+);
+
 /** Literal path before `/messages`, so it is not read as a query-less list. */
 router.put(
   "/messages/read",

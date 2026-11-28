@@ -596,10 +596,29 @@ A duplicate name answers 409. `DELETE` answers 409 naming the counts when anythi
 the track, and says to archive it instead; archiving takes a track off the forms while leaving it
 on the records already filed under it. Every one of the three writes an `activity_logs` row.
 
+### `GET /quizzes/:id` — `course.edit`
+
+One quiz with its questions, for the editor: `title`, `time_limit_minutes`, `total_points` and
+every question including its `correct_answer` and `points`.
+
+Staff only, because of those answers — a pupil reads `/quizzes/:id/questions`, which strips them.
+The Edit Quiz modal called this path when no such route existed, so it answered 404 and the modal
+showed "Failed to load quiz details" over an empty form: a quiz could be created and never
+corrected.
+
 ### `POST /quizzes` · `PUT /quizzes/:id` · `DELETE /quizzes/:id` — `course.edit`
 
 One quiz per module. Questions carry `question_text`, `question_type` (`mcq` or `true_false`),
-`options` and `correct_answer`.
+`options`, `correct_answer` and `points`; the quiz itself may carry `time_limit_minutes`.
+
+`points` defaults to 1, which is what every question was worth implicitly before the field
+existed — so a quiz written then grades exactly as it did. The mark is weighted by it: nine points
+right and one wrong is 90%, where counting answers would say 50%. `score` on the attempt stays a
+count of correct answers, because that is what it has always held.
+
+`time_limit_minutes` is minutes or null. An empty field means null — "no limit" — and is applied;
+omitting the key leaves the existing value alone. `PUT` returns the quiz with its questions, so the
+editor can re-render from what was stored rather than from the draft it sent.
 
 ### `GET /quizzes/:id/questions` — `content.read`
 
@@ -927,6 +946,39 @@ marked `observing: true` with `child_name` set.
 ]
 ```
 
+A conversation with an administrator is the support channel, and carries `is_support: true` with
+`participant_name` set to **Kids In Tech Support** — for everyone except administrators, who see
+the real name because they are answering a person.
+
+### `POST /conversations` — `chat.use`
+
+```json
+{ "user_id": "6ada…" }      // or
+{ "support": true }
+```
+
+Find-or-create, and **idempotent**: the thread is keyed on the pair, so asking twice returns the
+first one. 200 either way — the caller neither knows nor needs to know which half happened, and
+that is the point. Exactly one of `user_id` and `support` is required; both or neither is 400.
+
+`support: true` opens the caller's thread with the support team: any existing thread with any
+administrator is reused, and otherwise one is opened with the longest-serving active admin, so the
+choice is stable and two clicks a second apart cannot make two threads. 404 with "Support is
+unavailable" if the platform has no administrator at all.
+
+Every conversation in the product used to exist because the seed had made it. On a database nobody
+seeded threads into — `SEED_MODE=minimal`, which is what a new centre runs — the chat screens were
+empty and there was no way to start one: "Message Student" landed on "No student conversations",
+and the family support screens said "Support is currently unavailable".
+
+The pair rules in the matrix above apply here exactly as they do to `POST /messages`, including the
+two conditions that are not about roles:
+
+- a pupil and an instructor must share a course;
+- a parent and an instructor must share a **child** — the pair table allows instructor↔parent, and
+  on its own that let any instructor at the school message any parent, which is not what the
+  relationship is.
+
 ### `GET /messages?conversation_id=…` — `chat.use`
 
 The transcript, oldest first. 403 if the caller is neither a participant nor the observing parent.
@@ -955,7 +1007,19 @@ their child's conversation does **not** mark it read for the child.
 ### `GET /chat/contacts` — `chat.use`
 
 Who this caller is allowed to start a conversation with, already filtered by the matrix above, so
-the UI never offers a recipient the API would refuse.
+the UI never offers a recipient the API would refuse. In practice that is:
+
+| Role | Sees |
+|---|---|
+| instructor | the pupils they teach, and those pupils' parents |
+| parent | their children's instructors, and Kids In Tech Support |
+| student | their own instructors, and Kids In Tech Support |
+| admin | everyone, by name |
+
+For everyone except an administrator the individual admins are replaced by a single entry —
+`{ "id": "support", "support": true, "name": "Kids In Tech Support" }` — which the client starts
+with `{ "support": true }`. A family choosing who to write to should see the school, not its staff
+rota.
 
 ### `POST /chat/report` — `chat.use`
 

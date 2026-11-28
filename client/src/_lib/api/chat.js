@@ -30,6 +30,27 @@ export async function markMessagesRead(conversationId) {
   return data;
 }
 
+/**
+ * Opens a conversation, or finds the one that is already there.
+ *
+ * `POST /conversations`, idempotent by design: the API keys a thread on the
+ * pair, so asking twice returns the same one and a double-clicked button
+ * cannot open two. Pass `{ userId }` for a person, or `{ support: true }`
+ * for the Kids In Tech support team — which lands on whichever administrator
+ * the thread belongs to, so nobody has to know who is on duty.
+ *
+ * Chat threads used to exist only because the seed had made them. On a real
+ * database nobody had seeded, every chat screen was empty and there was no
+ * way to start one.
+ */
+export async function startConversation({ userId, support = false } = {}) {
+  const { data } = await apiClient.post(
+    "/conversations",
+    support ? { support: true } : { user_id: userId }
+  );
+  return data;
+}
+
 /** Admin monitor — every conversation across every role. */
 export async function getAllConversations() {
   const { data } = await apiClient.get("/admin/chat/all-conversations");

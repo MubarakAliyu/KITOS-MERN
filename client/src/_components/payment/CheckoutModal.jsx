@@ -431,6 +431,11 @@ function SelectStep({
                   key={c.id}
                   type="button"
                   onClick={() => setChildId(c.id)}
+                  // The card's text is inside spans with an avatar and an
+                  // admission number, so the button itself had no usable
+                  // name — a screen reader announced "button", four times.
+                  aria-label={`Choose ${c.name}`}
+                  aria-pressed={active}
                   className={`flex items-center gap-3 rounded-xl border-2 p-3 text-left transition-colors ${
                     active
                       ? "border-[#10B981] bg-[#10B981]/10"
@@ -464,6 +469,8 @@ function SelectStep({
                 key={c.id}
                 type="button"
                 onClick={() => setCourseId(c.id)}
+                aria-label={`Choose ${c.title}`}
+                aria-pressed={active}
                 className={`relative flex flex-col overflow-hidden rounded-xl border-2 text-left transition-colors ${
                   active
                     ? "border-[#10B981]"

@@ -87,6 +87,47 @@ export async function assertPairAllowed(a, b) {
     const instructor = a.role === "instructor" ? a : b;
     await assertSharedCourse({ studentUser: student, instructorUser: instructor });
   }
+
+  if (pairKey(a.role, b.role) === pairKey("instructor", "parent")) {
+    const parent = a.role === "parent" ? a : b;
+    const instructor = a.role === "instructor" ? a : b;
+    await assertSharedChild({ parentUser: parent, instructorUser: instructor });
+  }
+}
+
+/**
+ * An instructor and a parent may talk about a child they have in common.
+ *
+ * The pair table allows instructor↔parent, and on its own that let any
+ * instructor message any parent at the school — which is not what the
+ * relationship is. The condition mirrors the one on instructor↔student: a
+ * shared course, through the parent's children.
+ */
+async function assertSharedChild({ parentUser, instructorUser }) {
+  const children = await Student.find({ parent_id: parentUser._id }).select("_id");
+  if (children.length === 0) {
+    throw forbidden(
+      "You can only message a parent of a pupil you teach",
+      "That account has no children enrolled"
+    );
+  }
+
+  const theirCourses = await Course.find({
+    instructor_id: instructorUser._id,
+  }).select("_id");
+
+  const shared = await Enrollment.exists({
+    student_id: { $in: children.map((c) => c._id) },
+    course_id: { $in: theirCourses.map((c) => c._id) },
+    status: { $in: ["active", "completed"] },
+  });
+
+  if (!shared) {
+    throw forbidden(
+      "You can only message a parent of a pupil you teach",
+      "There is no shared course between these two accounts"
+    );
+  }
 }
 
 /** A child may only message an instructor who teaches a course they are on. */
@@ -189,6 +230,72 @@ export async function findOrCreateConversation({ user, otherUserId }) {
   }
 }
 
+/**
+ * The name a support thread is shown under.
+ *
+ * A parent writing to "Kids In Tech Support" is writing to whichever
+ * administrator is on duty, and should not have to know which. The admin
+ * sees the parent's real name, because they are answering a person.
+ */
+export const SUPPORT_NAME = "Kids In Tech Support";
+
+/**
+ * The administrator a new support thread is opened with.
+ *
+ * The oldest active admin, so the choice is stable: two clicks a second
+ * apart must land on the same person, or the pair key differs and the
+ * "find" half of find-or-create never finds anything.
+ */
+async function supportAdmin() {
+  const admin = await User.findOne({ role: "admin", is_active: true }).sort({
+    created_at: 1,
+  });
+  if (!admin) {
+    throw notFound(
+      "Support is unavailable",
+      "There is no administrator to receive the message"
+    );
+  }
+  return admin;
+}
+
+/**
+ * The caller's conversation with the support team, created if absent.
+ *
+ * Support used to depend on the seed having made the thread: with
+ * `SEED_MODE=minimal` nothing did, and the parent and student screens said
+ * "Support is currently unavailable" — which was true and unfixable from the
+ * UI. Any existing thread with any admin is reused before a new one is
+ * opened, so changing who answers does not strand the history.
+ */
+export async function findOrCreateSupportConversation({ user }) {
+  if (user.role === "admin") {
+    throw badRequest("Administrators are the support team");
+  }
+
+  const mine = await Conversation.find({ participant_ids: user._id });
+  if (mine.length > 0) {
+    const otherIds = mine.flatMap((row) =>
+      row.participant_ids.map(String).filter((id) => id !== String(user._id))
+    );
+    const admins = await User.find({
+      _id: { $in: otherIds },
+      role: "admin",
+    }).select("_id");
+    const adminIds = new Set(admins.map((a) => String(a._id)));
+
+    const existing = mine.find((row) =>
+      row.participant_ids.some((id) => adminIds.has(String(id)))
+    );
+    if (existing) return existing;
+  }
+
+  return findOrCreateConversation({
+    user,
+    otherUserId: String((await supportAdmin())._id),
+  });
+}
+
 /** Participant, observer or admin. Anything else cannot see the thread. */
 function roleInConversation(conversation, user) {
   const id = String(user._id);
@@ -245,43 +352,85 @@ export async function listConversations({ user }) {
   const users = await User.find({ _id: { $in: everyone } }).select("name role");
   const byId = new Map(users.map((u) => [String(u._id), u]));
 
-  const viewerId = String(id);
+  return rows.map((row) => serializeConversation(row, { viewer: user, byId }));
+}
 
-  return rows.map((row) => {
-    const participantIds = row.participant_ids.map(String);
-    const isObserver = !participantIds.includes(viewerId);
+/**
+ * One conversation as every screen reads it.
+ *
+ * Shared by the list and by `POST /conversations`, so a thread that has just
+ * been created arrives in the same shape as one that was already there — the
+ * chat screens render from one list and would otherwise need two readers.
+ */
+export function serializeConversation(row, { viewer, byId }) {
+  const viewerId = String(viewer._id);
+  const participantIds = row.participant_ids.map(String);
+  const isObserver = !participantIds.includes(viewerId);
 
-    /**
-     * For a participant, the other person. For an observing parent there is
-     * no "other": they are watching two people talk, so the thread is
-     * labelled with the one who is not their child — the instructor or
-     * administrator — which is who the conversation is *with*.
-     */
-    const otherId = isObserver
-      ? participantIds.find((p) => byId.get(p)?.role !== "student") ??
-        participantIds[0]
-      : participantIds.find((p) => p !== viewerId);
+  /**
+   * For a participant, the other person. For an observing parent there is
+   * no "other": they are watching two people talk, so the thread is
+   * labelled with the one who is not their child — the instructor or
+   * administrator — which is who the conversation is *with*.
+   */
+  const otherId = isObserver
+    ? participantIds.find((p) => byId.get(p)?.role !== "student") ??
+      participantIds[0]
+    : participantIds.find((p) => p !== viewerId);
 
-    const other = byId.get(otherId);
-    const child = isObserver
-      ? byId.get(participantIds.find((p) => byId.get(p)?.role === "student"))
-      : null;
+  const other = byId.get(otherId);
+  const child = isObserver
+    ? byId.get(participantIds.find((p) => byId.get(p)?.role === "student"))
+    : null;
 
-    return {
-      id: String(row._id),
-      participant_id: otherId ?? null,
-      participant_name: other?.name ?? "Unknown",
-      participant_role: other?.role ?? null,
-      participant_initial: avatarInitial(other?.name),
-      last_message: row.last_message ?? "",
-      last_message_time: row.last_message_at?.toISOString() ?? null,
-      unread_count: isObserver ? 0 : row.unread?.get(viewerId) ?? 0,
-      // Only present for an observing parent, so the screen can say whose
-      // conversation this is.
-      observing: isObserver || undefined,
-      child_name: child?.name ?? undefined,
-      reported: row.reported || undefined,
-    };
+  /**
+   * A thread with an administrator is the support channel, and is labelled
+   * as one for everybody except the administrators themselves — a parent
+   * wrote to Kids In Tech, not to a named member of staff. An admin
+   * answering sees the real name, because they are answering a person.
+   */
+  const isSupport = other?.role === "admin" && viewer.role !== "admin";
+
+  return {
+    id: String(row._id),
+    participant_id: otherId ?? null,
+    participant_name: isSupport ? SUPPORT_NAME : other?.name ?? "Unknown",
+    participant_role: other?.role ?? null,
+    participant_initial: isSupport
+      ? avatarInitial(SUPPORT_NAME)
+      : avatarInitial(other?.name),
+    is_support: isSupport || undefined,
+    last_message: row.last_message ?? "",
+    last_message_time: row.last_message_at?.toISOString() ?? null,
+    unread_count: isObserver ? 0 : row.unread?.get(viewerId) ?? 0,
+    // Only present for an observing parent, so the screen can say whose
+    // conversation this is.
+    observing: isObserver || undefined,
+    child_name: child?.name ?? undefined,
+    reported: row.reported || undefined,
+  };
+}
+
+/**
+ * `POST /conversations` — find-or-create, by user id or for support.
+ *
+ * Idempotent on purpose: the pair key makes a second call return the first
+ * thread, so a double-clicked "Message" button cannot open two. The chat
+ * screens call this before navigating, which is what makes starting a
+ * conversation possible at all on a database nobody pre-seeded threads into.
+ */
+export async function startConversation({ user, userId, support = false }) {
+  const row = support
+    ? await findOrCreateSupportConversation({ user })
+    : await findOrCreateConversation({ user, otherUserId: userId });
+
+  const users = await User.find({
+    _id: { $in: row.participant_ids },
+  }).select("name role");
+
+  return serializeConversation(row, {
+    viewer: user,
+    byId: new Map(users.map((u) => [String(u._id), u])),
   });
 }
 
@@ -585,6 +734,30 @@ export async function listContactable({ user }) {
       // rule is per-pupil, so this is expected and not an error.
     }
   }
+
+  /**
+   * One "Kids In Tech Support" entry instead of a list of administrators.
+   *
+   * A parent choosing who to write to should see the school, not its staff
+   * rota. The individual admins are dropped from the list and replaced by a
+   * single entry the client starts with `{ support: true }`, which lands on
+   * whichever administrator the support thread belongs to.
+   */
+  if (user.role !== "admin") {
+    const withoutAdmins = allowed.filter((c) => c.role !== "admin");
+    const hasAdmin = allowed.length !== withoutAdmins.length;
+    if (hasAdmin) {
+      withoutAdmins.push({
+        id: "support",
+        support: true,
+        name: SUPPORT_NAME,
+        role: "admin",
+        initial: avatarInitial(SUPPORT_NAME),
+      });
+    }
+    return withoutAdmins;
+  }
+
   return allowed;
 }
 

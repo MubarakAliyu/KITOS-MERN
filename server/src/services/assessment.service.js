@@ -65,6 +65,7 @@ export async function createQuiz({ user, payload }) {
     lesson_id: payload.lesson_id ?? null,
     title: toPlainText(payload.title, 160),
     order_index: payload.order_index ?? 1,
+    time_limit_minutes: payload.time_limit_minutes ?? null,
     questions: normaliseQuestions(payload.questions ?? []),
   });
 
@@ -108,6 +109,7 @@ function normaliseQuestions(questions) {
       question_type: type,
       options,
       correct_answer: correct,
+      points: question.points ?? 1,
     };
   });
 }
@@ -120,7 +122,9 @@ function serializeQuiz(quiz, extra = {}) {
     lesson_id: quiz.lesson_id ? String(quiz.lesson_id) : null,
     title: quiz.title,
     order_index: quiz.order_index,
+    time_limit_minutes: quiz.time_limit_minutes ?? null,
     question_count: quiz.questions.length,
+    total_points: quiz.questions.reduce((sum, q) => sum + (q.points ?? 1), 0),
     ...extra,
   };
 }
@@ -134,12 +138,21 @@ export async function updateQuiz({ user, quizId, payload }) {
 
   if (payload.title !== undefined) quiz.title = toPlainText(payload.title, 160);
   if (payload.order_index !== undefined) quiz.order_index = payload.order_index;
+  if (payload.time_limit_minutes !== undefined) {
+    // `blank()` turns a cleared field into undefined, so an explicit null is
+    // the only way to say "no limit", and it is honoured.
+    quiz.time_limit_minutes = payload.time_limit_minutes ?? null;
+  }
   if (payload.questions !== undefined) {
     quiz.questions = normaliseQuestions(payload.questions);
   }
 
   await quiz.save();
-  return serializeQuiz(quiz);
+  // With the questions, so the editor can re-render from the saved truth
+  // rather than from the draft it just sent.
+  return serializeQuiz(quiz, {
+    questions: quiz.questions.map((question) => staffQuestion(quiz, question)),
+  });
 }
 
 export async function deleteQuiz({ user, quizId }) {
@@ -173,14 +186,45 @@ export async function getQuizQuestions({ user, quizId }) {
     return quiz.toStudentJSON();
   }
 
-  return quiz.questions.map((question) => ({
+  return quiz.questions.map((question) => staffQuestion(quiz, question));
+}
+
+/** A question as the editor needs it: answers and points included. */
+function staffQuestion(quiz, question) {
+  return {
     id: String(question._id),
     quiz_id: String(quiz._id),
     question_text: question.question_text,
     question_type: question.question_type,
     options: [...question.options],
     correct_answer: question.correct_answer,
-  }));
+    points: question.points ?? 1,
+  };
+}
+
+/**
+ * `GET /quizzes/:id` — one quiz with its questions, for the editor.
+ *
+ * The Edit Quiz modal asked for this and there was no such route, so it
+ * answered 404 "No route matches" and the modal showed "Failed to load quiz
+ * details" over an empty form. `/quizzes/:id/questions` existed, but it
+ * returns the questions alone — the modal also needs the title and the time
+ * limit, and reading the quiz as a resource is the shape it was written
+ * against.
+ *
+ * Staff only: it carries `correct_answer`, which a pupil must never see.
+ * Students have `/quizzes/:id/questions`, which strips them.
+ */
+export async function getQuiz({ user, quizId }) {
+  const quiz = await Quiz.findById(quizId);
+  if (!quiz) throw notFound("Quiz not found");
+
+  const course = await Course.findById(quiz.course_id);
+  if (course) assertCanEditCourse(course, user);
+
+  return serializeQuiz(quiz, {
+    questions: quiz.questions.map((question) => staffQuestion(quiz, question)),
+  });
 }
 
 /**
@@ -220,7 +264,27 @@ export async function submitQuiz({ user, quizId, answers }) {
 
   const score = results.filter((r) => r.correct).length;
   const total = results.length;
-  const percentage = Math.round((score / total) * 100);
+
+  /**
+   * The percentage is weighted by points; the score stays a count.
+   *
+   * With every question worth the default 1 these are the same number, so
+   * quizzes written before points existed grade exactly as they did. Where
+   * an instructor has said one question is worth five, the mark follows —
+   * which is the whole reason for the field. `score` is left as the count
+   * of correct answers because that is what the attempt record has always
+   * held and what the progress screens read.
+   */
+  const earned = quiz.questions.reduce(
+    (sum, question, index) =>
+      results[index].correct ? sum + (question.points ?? 1) : sum,
+    0
+  );
+  const possible = quiz.questions.reduce(
+    (sum, question) => sum + (question.points ?? 1),
+    0
+  );
+  const percentage = Math.round((earned / possible) * 100);
   const passed = percentage >= QUIZ_PASS_PERCENTAGE;
 
   const existing = await QuizAttempt.findOne({

@@ -5,7 +5,8 @@ import { motion, AnimatePresence } from "motion/react";
 import { Loader2, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { updateQuiz } from "@/_lib/api/instructor";
-import { apiClient } from "@/_lib/api/client";
+import { getQuiz } from "@/_lib/api/quizzes";
+import { apiErrorMessage } from "@/_lib/api/errors";
 
 const LETTERS = ["A", "B", "C", "D"];
 
@@ -14,6 +15,7 @@ function blankQuestion() {
     question_text: "",
     options: ["", "", "", ""],
     correct_letter: "A",
+    points: 1,
   };
 }
 
@@ -24,6 +26,7 @@ export default function EditQuizModal({
   onUpdated,
 }) {
   const [title, setTitle] = useState("");
+  const [timeLimit, setTimeLimit] = useState("");
   const [questions, setQuestions] = useState([blankQuestion()]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -34,11 +37,12 @@ export default function EditQuizModal({
     setLoading(true);
     setSubmitting(false);
 
-    apiClient
-      .get(`/quizzes/${quizId}`)
-      .then((res) => {
-        const quiz = res.data;
+    getQuiz(quizId)
+      .then((quiz) => {
         setTitle(quiz.title || "");
+        setTimeLimit(
+          quiz.time_limit_minutes ? String(quiz.time_limit_minutes) : ""
+        );
         if (Array.isArray(quiz.questions) && quiz.questions.length > 0) {
           const mappedQuestions = quiz.questions.map((q) => {
             const options =
@@ -59,6 +63,7 @@ export default function EditQuizModal({
               question_text: q.question_text || "",
               options,
               correct_letter: correctLetter,
+              points: q.points ?? 1,
             };
           });
           setQuestions(mappedQuestions);
@@ -66,9 +71,8 @@ export default function EditQuizModal({
           setQuestions([blankQuestion()]);
         }
       })
-      .catch((err) => {
-        console.warn("Failed to load quiz details:", err.message);
-        toast.error("Failed to load quiz details");
+      .catch((error) => {
+        toast.error(apiErrorMessage(error, "Failed to load quiz details"));
         onClose?.();
       })
       .finally(() => setLoading(false));
@@ -138,19 +142,24 @@ export default function EditQuizModal({
     try {
       const payload = {
         title: title.trim(),
+        // An empty field means no limit, and null is how the API is told so.
+        time_limit_minutes: timeLimit.trim() === "" ? null : Number(timeLimit),
         questions: questions.map((q) => ({
           question_text: q.question_text.trim(),
           question_type: "mcq",
           options: q.options.map((o) => o.trim()),
           correct_answer: q.options[LETTERS.indexOf(q.correct_letter)].trim(),
+          points: Number(q.points) || 1,
         })),
       };
       const updated = await updateQuiz(quizId, payload);
       toast.success("Quiz updated");
       onUpdated?.(updated);
       onClose?.();
-    } catch {
-      toast.error("Couldn't update quiz");
+    } catch (error) {
+      // The server names the field and the reason; "Couldn't update quiz"
+      // was all anyone saw.
+      toast.error(apiErrorMessage(error, "Couldn't update quiz"));
     } finally {
       setSubmitting(false);
     }
@@ -221,6 +230,28 @@ export default function EditQuizModal({
                   />
                 </div>
 
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="eqz-time-limit"
+                    className="text-sm font-semibold text-[var(--text-primary)]"
+                  >
+                    Time Limit (minutes)
+                  </label>
+                  <input
+                    id="eqz-time-limit"
+                    type="number"
+                    min={1}
+                    max={240}
+                    value={timeLimit}
+                    onChange={(e) => setTimeLimit(e.target.value)}
+                    placeholder="No limit"
+                    className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-2.5 text-sm text-[var(--text-primary)] focus:border-[#10B981] focus:outline-none focus:ring-2 focus:ring-[#10B981]/20"
+                  />
+                  <p className="text-[11px] text-[var(--text-muted)] font-mono-ui">
+                    Leave blank to give pupils as long as they need.
+                  </p>
+                </div>
+
                 <ul className="flex flex-col gap-3">
                   {questions.map((q, i) => (
                     <li
@@ -231,6 +262,25 @@ export default function EditQuizModal({
                         <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono-ui">
                           Question {i + 1}
                         </p>
+                        <div className="ml-auto flex items-center gap-1.5">
+                          <label
+                            htmlFor={`eqz-points-${i}`}
+                            className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono-ui"
+                          >
+                            Points
+                          </label>
+                          <input
+                            id={`eqz-points-${i}`}
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={q.points ?? 1}
+                            onChange={(e) =>
+                              updateQuestion(i, { points: e.target.value })
+                            }
+                            className="w-16 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-2 py-1 text-xs text-[var(--text-primary)] focus:border-[#10B981] focus:outline-none focus:ring-2 focus:ring-[#10B981]/20"
+                          />
+                        </div>
                         <button
                           type="button"
                           onClick={() => removeQuestion(i)}

@@ -23,6 +23,7 @@ import CreateCourseModal from "@/_components/admin/CreateCourseModal";
 import EditCourseModal from "@/_components/admin/EditCourseModal";
 import DeleteCourseConfirmModal from "@/_components/admin/DeleteCourseConfirmModal";
 import CourseThumbnail from "@/_components/ui/CourseThumbnail";
+import { apiErrorMessage } from "@/_lib/api/errors";
 import Link from "next/link";
 import { useLiveNotify } from "@/_lib/notifications/liveNotify";
 
@@ -95,14 +96,22 @@ export default function AdminCoursesPage() {
         await unpublishCourse(course.id);
         notify("course_unpublished", { title: course.title });
       }
-    } catch {
+    } catch (error) {
       // Roll back optimistic flip on failure
       setCourses((list) =>
         list.map((c) =>
           c.id === course.id ? { ...c, is_published: !next } : c
         )
       );
-      toast.error("Couldn't update course");
+      /**
+       * The server's own reason, not "Couldn't update course".
+       *
+       * Publishing is refused for a reason worth reading — a course with no
+       * lessons, most often — and the generic message threw that away. The
+       * button flipped back a moment later with no explanation, which reads
+       * as the page glitching rather than as a rule.
+       */
+      toast.error(apiErrorMessage(error, "Couldn't update course"));
     }
   }
 

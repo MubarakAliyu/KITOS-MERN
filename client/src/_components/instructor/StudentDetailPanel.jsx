@@ -47,8 +47,22 @@ export default function StudentDetailPanel({ student, onClose }) {
   };
 
   function handleMessage() {
+    /**
+     * Hand the pupil over; the chat screen opens the thread.
+     *
+     * This used to push to `/instructor/chat` and stop. With no seeded
+     * threads that screen said "No student conversations", so the button
+     * looked like it had failed.
+     *
+     * Creating it here and passing a conversation id looked tidier and was
+     * worse: the chat screen's hook owns the conversation list, and a
+     * thread created outside it is one the list has never heard of — the
+     * composer then had no recipient and dropped what was typed. Passing
+     * the pupil lets that hook do the find-or-create and keep its own list
+     * right.
+     */
     onClose?.();
-    router.push("/instructor/chat");
+    router.push(`/instructor/chat?user=${student.user_id}`);
   }
 
   return (

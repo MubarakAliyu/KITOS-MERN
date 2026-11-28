@@ -654,3 +654,70 @@ indented code, blockquotes, rules, and a bare YouTube URL on a line of its own. 
 toolbar produces and what the stored lessons use; anything else degrades to a paragraph of its own
 text rather than disappearing. No dependency was added — `marked` plus `dompurify` is a large amount
 of code to carry for a page that renders one field.
+
+---
+
+## ADR-041 — Conversations are created on demand, and support is a role not a person
+
+**Status:** accepted · **Date:** 2026-11-28
+
+### Context
+Every chat thread in the product existed because the seed had made one. That held while the demo
+database was the only one anybody used; `SEED_MODE=minimal` is what a new centre actually runs, and
+on it the chat screens were not merely empty but unusable. The instructor's "Message Student"
+button pushed to a screen that said "No student conversations". The parent and pupil support
+screens said "Support is currently unavailable" — true, and unfixable from the UI, because nothing
+in the product created a conversation.
+
+### Decision
+`POST /conversations` is find-or-create, keyed on the pair, and answers 200 whichever half
+happened. Idempotence is the feature: a double-clicked button, or two people opening the same
+thread at once, must not produce two.
+
+**Support is a channel, not a person.** `{ support: true }` reuses any existing thread the caller
+has with any administrator and otherwise opens one with the longest-serving active admin — stable,
+so two clicks a second apart land on the same thread. It is labelled "Kids In Tech Support" for the
+family and shows the real name to the administrator, who is answering a person. The contacts list
+hides the individual admins behind one entry for the same reason: a parent choosing who to write to
+should see the school, not its staff rota.
+
+**Two pair conditions, not one.** Instructor↔student already required a shared course. Instructor↔
+parent required nothing, so any instructor at the school could message any parent; it now requires
+a shared **child**, which is what the relationship between those two people is.
+
+### Consequences
+The UI gains a "New message" button on every role's chat screen, listing exactly who that role may
+write to — and the server checks the same rules again on the way in, because a filtered list is a
+convenience and not a permission.
+
+A parent's support thread and their children's observed threads are now distinguishable:
+`is_support` says which is which, where the parent screen previously took `ownConversations[0]` and
+hoped.
+
+---
+
+## ADR-042 — The end-to-end suite runs twice, against two different databases
+
+**Status:** accepted · **Date:** 2026-11-28
+
+### Context
+Two production failures — the quiz editor's 404 and chat having no way to start a conversation —
+were invisible to a green suite because every spec ran against the full seed, which arrives with
+courses, enrolments and pre-made threads. The failures only existed on a database that had none of
+that, which is the one a new centre has.
+
+### Decision
+`client/e2e/from-scratch.spec.js` starts from the four accounts a minimal seed leaves and builds
+everything it needs through the UI: a course, a module, a lesson, a quiz, a payment, and the
+conversations. It runs under its own Playwright projects, after the full-seed suite, because the
+fixtures the other specs read are exactly what a minimal seed deletes.
+
+Each viewport gets its own empty database through a setup project that shells out to the server's
+seed script, chained so the order is seed, desktop, seed, phone. Two independent setup projects
+would both run up front — Playwright resolves dependencies as a graph — and the second wipe would
+land before the first viewport's tests rather than between the two.
+
+### Consequences
+CI runs the minimal-seed step last, since it empties the database. The spec's tests share state
+deliberately and run serially: this is one working day at a new centre, not six independent cases,
+and rebuilding a course per test would triple the runtime for no extra coverage.

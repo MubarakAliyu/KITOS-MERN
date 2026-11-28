@@ -1034,6 +1034,14 @@ export async function listInstructorStudents(user) {
     return {
       id: key,
       student_id: key,
+      /**
+       * The pupil's **account**, which is not their learning profile.
+       *
+       * `id` here is the `students` row, and chat is between `users` — so
+       * "Message Student" had nothing to address and could only drop the
+       * instructor on an empty chat screen.
+       */
+      user_id: String(student.user_id),
       name: student.name,
       avatar_initial: avatarInitial(student.name),
       admission_no: account?.admission_no ?? null,
