@@ -9,6 +9,30 @@
 
 ## Log
 
+### Operations — recovering a locked-out administrator (18 Dec 2026)
+
+The one account the product cannot recover by itself. An administrator resets anybody else's
+password from Users → Reset password, but has to be signed in to get there, and the
+forgotten-password email does not leave Render's free tier (ADR-035). The only way back was a
+re-seed, which fixes a password by destroying every real record on the way.
+
+`npm run reset-admin` is the narrow alternative: one named account, which must already be an
+administrator, with the new password supplied in the environment and never printed. It sets the
+password, reactivates the account if it had been deactivated, clears the force-a-change flag, voids
+any outstanding forgotten-password link, bumps the token version so every existing session stops
+working, writes an `activity_logs` row, and prints what it changed.
+
+It carries the seed's destination guard — a database that is not on this machine is refused unless
+`NODE_ENV=production` — and refuses a non-administrator account, so it cannot be turned into a
+privilege-escalation tool by pointing it at a pupil.
+
+It also says what it *cannot* fix: the sign-in rate limit is 10 attempts per 15 minutes per
+address, held in the API process's memory rather than the database, so nothing clears it but
+waiting. Someone who has just locked themselves out by retrying would otherwise read a success
+message and conclude the reset had failed.
+
+Documented in `docs/DEPLOYMENT.md`; 19 tests, most of them about what it refuses. Server: 719 tests.
+
 ### Production fix — quiz editing, and chat on an empty database (28 Nov 2026)
 
 Both failures were found with `SEED_MODE=minimal`, which is what a new centre runs and what the

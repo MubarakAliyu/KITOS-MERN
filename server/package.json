@@ -2,7 +2,7 @@
   "name": "kitos-server",
   "version": "2.0.0",
   "private": true,
-  "description": "KITOS 2.0 API — Express 5 + MongoDB for the Kids In Tech LMS.",
+  "description": "KITOS 2.0 API \u2014 Express 5 + MongoDB for the Kids In Tech LMS.",
   "type": "module",
   "engines": {
     "node": "22.x"
@@ -13,6 +13,7 @@
     "dev": "nodemon --watch src --ext js,json src/index.js",
     "db:local": "node scripts/db-local.mjs",
     "seed": "node src/seed/seed.js",
+    "reset-admin": "node src/scripts/reset-admin.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
