@@ -347,6 +347,66 @@ Budget an hour: DNS propagation and certificate issue are waits, not work.
 
 ---
 
+## Locked out of the administrator account
+
+The one account the product cannot recover by itself. An administrator resets anybody else's
+password from **Users → Reset password**, but they have to be signed in to reach it, and the
+forgotten-password email does not leave Render's free tier (ADR-035). Re-seeding would fix the
+password by destroying every real record on the way, which is not a trade anyone should make for a
+forgotten passphrase.
+
+`npm run reset-admin` is the narrow way back. It touches **one** account — which must already be
+an administrator — and nothing else: no account is created, none deleted, no role changed.
+
+It sets the new password, reactivates the account if it had been deactivated, clears the
+force-a-change flag, voids any outstanding forgotten-password link, and bumps the token version so
+every session and token issued before now stops working. Then it prints what it changed. The
+password is never printed, never logged, and never written to the audit row — only that a reset
+happened, which `activity_logs` records as `admin_password_reset_by_script`.
+
+It carries the seed's destination guard: a database that is not on this machine is refused unless
+`NODE_ENV=production`, because `NODE_ENV` is a thing people forget and the host in the connection
+string is a fact about where the write is going.
+
+PowerShell:
+
+```powershell
+cd server
+$env:NODE_ENV = "production"
+$env:MONGODB_URI = "<the Atlas string>"
+$env:NEW_ADMIN_PASSWORD = "<10+ characters, with a letter and a digit>"
+npm run reset-admin
+Remove-Item Env:NODE_ENV, Env:MONGODB_URI, Env:NEW_ADMIN_PASSWORD
+```
+
+bash:
+
+```bash
+cd server
+NODE_ENV=production MONGODB_URI="<the Atlas string>" NEW_ADMIN_PASSWORD='<10+ characters, with a letter and a digit>' npm run reset-admin
+```
+
+Set `ADMIN_EMAIL` as well if the administrator is not the seeded
+`admin@kidsintech.school`.
+
+A few things worth knowing before you run it:
+
+- **Clear the variables afterwards**, as both snippets do. A password left in a shell's environment
+  outlives the command, and in PowerShell it is in the session until you close it.
+- **Use quotes** around the password. A shell will otherwise eat `!`, `$` and spaces, and you will
+  be locked out by a password you did not choose.
+- **It cannot clear the sign-in rate limit**, which is 10 attempts per 15 minutes per address and
+  identifier (PRD §10). That counter lives in the API process's memory, not the database. If
+  sign-in still refuses you immediately after a successful reset, that is what you have hit — wait
+  a quarter of an hour. The script says so too.
+- **Change it again afterwards** from **Settings → Password** if the passphrase passed through
+  anybody else's hands on the way to the shell.
+
+Running it against a database with no such administrator, or against a pupil's or an instructor's
+account, fails with a message saying so and changes nothing.
+
+---
+
 ## Redeploying
 
 Both hosts deploy on a push to `main`. Without a code change: Render → **Manual Deploy** → *Deploy
