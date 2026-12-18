@@ -753,8 +753,13 @@ throws — and other semantics have moved behind it (`findOneAndUpdate`'s `new` 
 in favour of `returnDocument`). That is a batch of work with its own testing.
 
 ### Decision
-The audit step keeps running, keeps printing every advisory, and no longer fails the job
-(`continue-on-error: true`).
+The audit step keeps running, keeps printing every advisory, and no longer fails the job. When it
+finds something it raises a **warning annotation** on the run summary naming this ADR.
+
+`continue-on-error: true` was the obvious mechanism and the wrong one: GitHub then reports the step
+as a green tick, which buries the finding this is meant to keep in view. The step instead succeeds
+explicitly and emits `::warning::`, so the run is green and the advisory is on the summary page in
+yellow rather than four screens down a passing log.
 
 The alternative was to hold every unrelated change — an administrator locked out of production
 among them — behind an upgrade that cannot be done safely in a hurry. Raising `--audit-level` was
@@ -762,7 +767,8 @@ rejected: it would hide the two criticals rather than record them, and it would 
 the next advisory that appears.
 
 This is a known risk accepted for a known period, not a standard being lowered. The gate goes back
-on in the same change that upgrades mongoose: set `continue-on-error` to false, or delete the line.
+on in the same change that upgrades mongoose: drop the `|| …` and leave `npm audit` as the whole
+command.
 
 ### Consequences
 A high or critical advisory can now reach `main` without anyone being stopped, so it has to be read

@@ -56,14 +56,18 @@ jobs:
       # mongoose 8 → 9, which breaks 527 of 719 tests on its own, so the
       # gate would block every unrelated change until that upgrade lands.
       #
-      # The step still runs and its output still names every advisory: the
-      # intent is that the next person reads it, not that nobody sees it.
-      # Put `continue-on-error` back to false — or delete it — as soon as
-      # the mongoose upgrade is in.
+      # A failure raises a warning on the run summary rather than failing
+      # the job, so it stays on screen. `continue-on-error` was the obvious
+      # way to do this and the wrong one: it reports the step as a green
+      # tick, which buries the very finding this is meant to keep visible.
+      #
+      # Restore the gate in the same change that upgrades mongoose: drop the
+      # `|| …` and leave `npm audit` as the whole command.
       - name: Audit production dependencies
         working-directory: server
-        continue-on-error: true
-        run: npm audit --omit=dev --audit-level=high
+        run: |
+          npm audit --omit=dev --audit-level=high && exit 0
+          echo "::warning title=Dependency advisories (ADR-043)::npm audit reports high or critical advisories; the gate is off until mongoose 9 lands. Read this step's log for what they are."
 
   client:
     name: Client — lint, build
