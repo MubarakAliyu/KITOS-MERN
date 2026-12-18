@@ -33,6 +33,13 @@ message and conclude the reset had failed.
 
 Documented in `docs/DEPLOYMENT.md`; 19 tests, most of them about what it refuses. Server: 719 tests.
 
+**Carried, not fixed.** Six advisories landed against the dependency tree in the three weeks before
+this change, unrelated to it — the same `npm audit` fails on `main`. Four are cleared by
+`npm audit fix` (Engine.IO, `ws`, semver; lockfile only). The two that remain are critical, in the
+MongoDB driver, and need mongoose 8 → 9, which fails 527 of 719 tests on its own. The audit step
+reports without blocking until that upgrade lands (ADR-043); the gate goes back on in the same
+change that does it.
+
 ### Production fix — quiz editing, and chat on an empty database (28 Nov 2026)
 
 Both failures were found with `SEED_MODE=minimal`, which is what a new centre runs and what the

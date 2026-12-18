@@ -721,3 +721,54 @@ land before the first viewport's tests rather than between the two.
 CI runs the minimal-seed step last, since it empties the database. The spec's tests share state
 deliberately and run serially: this is one working day at a new centre, not six independent cases,
 and rebuilding a course per test would triple the runtime for no extra coverage.
+
+---
+
+## ADR-043 — The dependency audit reports without blocking, until mongoose 9 lands
+
+**Status:** accepted, and deliberately temporary · **Date:** 18 Dec 2026
+
+### Context
+`npm audit --omit=dev --audit-level=high` has gated every CI run since Batch 1 (NFR3: no high or
+critical advisory in anything that ships). In December 2026 six advisories were published against
+this dependency tree at once, and the gate began failing every branch — including ones that touch
+no dependency at all.
+
+Four were cleared with `npm audit fix`: the two Engine.IO denial-of-service issues and the `ws`
+memory-exhaustion one, all transitive through socket.io, plus a ReDoS in semver. Lockfile only, and
+all 719 tests pass on the patched tree.
+
+The remaining two are **critical**, in the MongoDB driver, and reachable only by moving mongoose 8
+to 9:
+
+- SRV validation can redirect database traffic outside the expected domain (GHSA-qmhq-mh7j-xr7c)
+- a timeout can expose another user's database replies (GHSA-77w5-j825-v4qm)
+
+Neither is academic here. Atlas connection strings are `mongodb+srv://`, so the SRV path is exactly
+the one this deployment uses.
+
+Mongoose 9 is not a drop-in. On 9.13.6 the suite fails 527 of 719 tests from a single change —
+middleware no longer receives a `next` callback, so every `pre("validate")` hook in `models/`
+throws — and other semantics have moved behind it (`findOneAndUpdate`'s `new` option is deprecated
+in favour of `returnDocument`). That is a batch of work with its own testing.
+
+### Decision
+The audit step keeps running, keeps printing every advisory, and no longer fails the job
+(`continue-on-error: true`).
+
+The alternative was to hold every unrelated change — an administrator locked out of production
+among them — behind an upgrade that cannot be done safely in a hurry. Raising `--audit-level` was
+rejected: it would hide the two criticals rather than record them, and it would also stop reporting
+the next advisory that appears.
+
+This is a known risk accepted for a known period, not a standard being lowered. The gate goes back
+on in the same change that upgrades mongoose: set `continue-on-error` to false, or delete the line.
+
+### Consequences
+A high or critical advisory can now reach `main` without anyone being stopped, so it has to be read
+rather than enforced. The step's output names each one, and this ADR is the record of why the gate
+is off and what turns it back on.
+
+Until then the deployment carries the two driver advisories. The SRV one is mitigated in practice by
+the connection string being a fixed secret in Render's environment rather than anything a request
+can influence, but that is a mitigation, not a fix.
